@@ -16,6 +16,22 @@ info:
     (the key cannot tell a foreign resource from a missing one). Missing or
     invalid keys answer `401`; a key without the capability a route needs
     answers `403`.
+
+    A site's key (`GHAYMA_API_KEY`, minted per site from its connections)
+    reaches only the buckets and databases its site is connected to, and lists
+    only those: any other bucket or database of the project answers `403
+    not_connected`, and an object write through a `read` connection answers
+    `403 read_only_connection`. It administers only the auth apps its site is
+    connected to at `admin`; any other auth app answers `403 not_connected`.
+    A key narrowed to some auth apps lists only those apps.
+
+    A key made by hand reaches only what its grants name, each grant one
+    resource (or every resource of a kind) at a level: any other auth app,
+    bucket, database or site of the project answers `403 not_granted`, and an
+    action above the granted level — changing an auth app's users with `read`,
+    writing objects with `read` — answers `403 read_only_grant`. A route on no
+    single site (a project's logs, a deployment from before sites, an upload to
+    a project with no site yet) needs the grant on every site.
 servers:
   - url: https://api.ghayma.tech
 tags:
@@ -35,6 +51,7 @@ paths:
       tags: [Auth apps]
       operationId: listAuthApps
       summary: List the auth apps in the key's project.
+      description: A key lists only the auth apps it is granted; a site's key only those its site has an `admin` connection to.
       responses:
         '200':
           description: The project's auth apps.
@@ -68,6 +85,7 @@ paths:
                         two_fa_enabled: false
                         sms_enabled: false
                         two_fa_policy: optional
+                        signup_enabled: true
                         reset_url: ''
                         email_locale: en
                         jwt_expiry_seconds: 900
@@ -117,6 +135,7 @@ paths:
                       two_fa_enabled: false
                       sms_enabled: false
                       two_fa_policy: optional
+                      signup_enabled: true
                       reset_url: ''
                       email_locale: en
                       jwt_expiry_seconds: 900
@@ -126,7 +145,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AuthAppForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -178,7 +197,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AuthAppForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -239,7 +258,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AuthAppAdminForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
@@ -314,7 +333,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AuthAppForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -359,7 +378,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AuthAppForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
     delete:
@@ -381,7 +400,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AuthAppAdminForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -408,7 +427,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AuthAppAdminForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -435,7 +454,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AuthAppAdminForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -468,7 +487,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AuthAppAdminForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -543,7 +562,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AuthAppAdminForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -552,6 +571,7 @@ paths:
       tags: [Databases]
       operationId: listDatabases
       summary: List the managed databases in the key's project.
+      description: A key lists only the databases it is granted; a site's key only those its site is connected to, deleted ones left out.
       responses:
         '200':
           description: The project's databases.
@@ -649,7 +669,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/DatabaseForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -769,7 +789,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/DatabaseForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -782,7 +802,8 @@ paths:
         Multipart upload of a project's source as a `.zip` or `.tar.gz`. Creates
         a deployment record and queues the build; the response returns before the
         build runs. `project_id` must be the key's own project. `site_id` is
-        optional — empty deploys to the project's default site.
+        optional — empty deploys to the project's default site; a site of
+        another project answers `404`.
       requestBody:
         required: true
         content:
@@ -810,7 +831,7 @@ paths:
                   type: string
                 dockerfile_path:
                   type: string
-                  description: Honoured only when the project enables a custom Dockerfile.
+                  description: Honoured only when the site builds with its Dockerfile (`builder` is `dockerfile`).
                 port:
                   type: integer
                 framework:
@@ -825,6 +846,11 @@ paths:
                   type: string
                 builder:
                   type: string
+                  enum: [auto, dockerfile]
+                  description: |
+                    The site's build choice, persisted onto the site: `auto` generates the
+                    build, `dockerfile` builds from the user's Dockerfile. Omit it to keep
+                    the site's current choice; an unknown value is ignored.
                 crons:
                   type: string
                   description: The ghayma.json `crons` array, forwarded verbatim as a JSON string.
@@ -911,7 +937,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/SiteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -969,6 +995,7 @@ paths:
       tags: [Deploy]
       operationId: listDeploymentsByProject
       summary: List a project's deployments, newest first.
+      description: A key lists only the deployments of the sites it is granted; one that names no site needs the all-sites grant.
       responses:
         '200':
           description: The project's deployments.
@@ -1043,7 +1070,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/SiteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1074,7 +1101,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/SiteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1127,7 +1154,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/SiteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -1251,7 +1278,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/SiteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1262,6 +1289,7 @@ paths:
       tags: [Deploy]
       operationId: listProjectSites
       summary: List a project's sites.
+      description: A key lists only the sites it is granted.
       responses:
         '200':
           description: The project's sites.
@@ -1293,7 +1321,7 @@ paths:
                         output_directory: ''
                         port: 3000
                         dockerfile_path: ''
-                        builder: ''
+                        builder: auto
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1338,11 +1366,11 @@ paths:
                       output_directory: ''
                       port: 3000
                       dockerfile_path: ''
-                      builder: ''
+                      builder: auto
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/SiteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1351,6 +1379,7 @@ paths:
       tags: [Storage]
       operationId: listBuckets
       summary: List the storage buckets in the key's project.
+      description: A key lists only the buckets it is granted; a site's key only those its site is connected to.
       responses:
         '200':
           description: The project's buckets.
@@ -1424,7 +1453,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/BucketForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1571,7 +1600,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/BucketWriteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1628,7 +1657,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/BucketForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1698,7 +1727,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/BucketForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
     delete:
@@ -1741,7 +1770,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/BucketWriteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1808,7 +1837,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/BucketWriteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '413':
@@ -1880,7 +1909,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/BucketForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1926,7 +1955,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/BucketForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
@@ -1989,7 +2018,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/BucketWriteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
@@ -2047,7 +2076,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/BucketWriteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
@@ -2153,6 +2182,132 @@ components:
             forbidden:
               value:
                 error: project keys cannot access this route
+    BucketForbidden:
+      description: |
+        The key is valid but not entitled: it lacks the `storage` capability,
+        it is a site's key (`GHAYMA_API_KEY`) and its site is not connected
+        to the bucket (`not_connected`), or it is a key made by hand with no
+        grant on the bucket (`not_granted`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            not_connected:
+              value:
+                error: this site is not connected to that bucket
+                code: not_connected
+            not_granted:
+              value:
+                error: this key has no access to that bucket
+                code: not_granted
+    BucketWriteForbidden:
+      description: |
+        The key is valid but not entitled: it lacks the `storage` capability,
+        it is a site's key (`GHAYMA_API_KEY`) and its site is not connected
+        to the bucket (`not_connected`) or is connected at `read`
+        (`read_only_connection`), or it is a key made by hand with no grant on
+        the bucket (`not_granted`) or a `read` grant (`read_only_grant`).
+        Writing objects needs `read-write`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            not_connected:
+              value:
+                error: this site is not connected to that bucket
+                code: not_connected
+            read_only_connection:
+              value:
+                error: this site's connection to that bucket is read-only
+                code: read_only_connection
+            not_granted:
+              value:
+                error: this key has no access to that bucket
+                code: not_granted
+            read_only_grant:
+              value:
+                error: this key can only read that bucket
+                code: read_only_grant
+    DatabaseForbidden:
+      description: |
+        The key is valid but not entitled: it lacks the `databases`
+        capability, it is a site's key (`GHAYMA_API_KEY`) and its site is not
+        connected to the database (`not_connected`), or it is a key made by
+        hand with no grant on the database (`not_granted`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            not_connected:
+              value:
+                error: this site is not connected to that database
+                code: not_connected
+            not_granted:
+              value:
+                error: this key has no access to that database
+                code: not_granted
+    AuthAppForbidden:
+      description: |
+        The key is valid but not entitled: it lacks the `auth` capability, it
+        is a site's key (`GHAYMA_API_KEY`) and its site does not administer
+        the auth app (`not_connected`), or it is a key made by hand with no
+        grant on the auth app (`not_granted`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            not_connected:
+              value:
+                error: this site is not connected to that auth app
+                code: not_connected
+            not_granted:
+              value:
+                error: this key has no access to that auth app
+                code: not_granted
+    AuthAppAdminForbidden:
+      description: |
+        The key is valid but not entitled: it lacks the `auth` capability, it
+        is a site's key (`GHAYMA_API_KEY`) and its site does not administer
+        the auth app (`not_connected`), or it is a key made by hand with no
+        grant on the auth app (`not_granted`) or a `read` grant
+        (`read_only_grant`). Changing users needs `admin`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            not_connected:
+              value:
+                error: this site is not connected to that auth app
+                code: not_connected
+            not_granted:
+              value:
+                error: this key has no access to that auth app
+                code: not_granted
+            read_only_grant:
+              value:
+                error: this key can only read that auth app
+                code: read_only_grant
+    SiteForbidden:
+      description: |
+        The key is valid but not entitled: it lacks the `deploy` capability,
+        or it is a key made by hand with no grant on the site
+        (`not_granted`). A route on no single site — a project's logs, a
+        deployment from before sites, an upload to a project with no site yet
+        or several sites and no default — needs the all-sites grant.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            not_granted:
+              value:
+                error: this key has no access to that site
+                code: not_granted
     NotFound:
       description: |
         No such resource for this key. Because a key is scoped to its own
@@ -2216,6 +2371,7 @@ components:
         - two_fa_enabled
         - sms_enabled
         - two_fa_policy
+        - signup_enabled
         - reset_url
         - email_locale
         - jwt_expiry_seconds
@@ -2244,7 +2400,13 @@ components:
           description: Public app identifier the `@ghayma/auth` clients are configured with.
         status:
           type: string
+          description: "`active`, or `disabled` once the app is deleted. A deleted app can be restored from the console until `purge_after`, then it and its users are removed permanently."
           example: active
+        purge_after:
+          type: string
+          format: date-time
+          nullable: true
+          description: When a deleted app is removed permanently; null while the app is active.
         allowed_origins:
           type: array
           description: Explicit extra origins (CORS, OAuth redirect, reset_url), each scheme://host[:port] with no path, stored lowercase. The project's own sites and localhost are always allowed and are not listed here; "*" is refused on write, and a "*" left from before is neither shown nor honored.
@@ -2283,6 +2445,9 @@ components:
         two_fa_policy:
           type: string
           description: 'disabled | optional | enforced, or "" on apps where a policy was never set.'
+        signup_enabled:
+          type: boolean
+          description: Whether new end users may create accounts, by password or OAuth. When false the auth service refuses sign-up with 403 `signup_disabled`; existing users keep signing in. Defaults to true.
         reset_url:
           type: string
           description: Custom reset-page URL; empty string means the hosted reset form is used.
@@ -2967,6 +3132,11 @@ components:
           format: date-time
         custom_dockerfile_enabled:
           type: boolean
+          deprecated: true
+          description: |
+            Read-only: true when some site of the project has `builder` `dockerfile`;
+            for a project with no site yet, the choice its first site starts with.
+            The choice is per site, in the site's `build_settings.builder`.
         build_command:
           type: string
         install_command:
@@ -3015,8 +3185,13 @@ components:
           type: integer
         dockerfile_path:
           type: string
+          description: The Dockerfile path used when `builder` is `dockerfile`; empty means `Dockerfile` in the app directory.
         builder:
           type: string
+          enum: [auto, dockerfile]
+          description: |
+            `auto` generates the build and ignores any Dockerfile; `dockerfile` builds
+            from the user's Dockerfile, and falls back to generating when none is found.
     Site:
       type: object
       description: A deployable site within a project, with its default domain and build settings.
@@ -3066,9 +3241,37 @@ components:
           type: string
         build_settings:
           $ref: '#/components/schemas/BuildSettings'
+        health:
+          $ref: '#/components/schemas/SiteHealth'
+    SiteHealth:
+      type: object
+      description: >-
+        Whether the site's instances pass their health check now, read live from
+        the cluster on GET and list only. `status` stays the outcome of the last
+        deploy.
+      required: [state, ready_replicas, desired_replicas]
+      properties:
+        state:
+          type: string
+          enum: [serving, degraded, out_of_service, starting, sleeping, suspended, unknown]
+        ready_replicas:
+          type: integer
+        desired_replicas:
+          type: integer
+        since:
+          type: string
+          format: date-time
+          description: When the last instance stopped passing (out_of_service only).
+        reason:
+          type: string
+          description: 'The latest warning, rewritten, for example "health check GET / failed: HTTP 404".'
+        health_path:
+          type: string
     LogEntry:
       type: object
-      description: One log line from a site's pods.
+      description: >-
+        One log line of a site: its app's output, or a line the platform wrote
+        (source `platform`, container `ghayma`, message prefixed `[ghayma] `).
       required: [ts, msg, pod, container, source]
       properties:
         ts:
@@ -3082,3 +3285,4 @@ components:
           type: string
         source:
           type: string
+          enum: [stdout, platform]
